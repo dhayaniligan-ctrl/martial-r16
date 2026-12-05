@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Martial r16</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1d1d1e">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login"><form id="lf"><h2 style="margin:0"><img src="icon-192.png" alt="" width="34" height="34">Martial r16</h2>
+<div><label for="u">Name</label><input id="u" required></div>
+<div><label for="p">Password</label><input id="p" type="password" required></div>
+<button class="main">Log in</button>
+<span class="mute">Demo login: it only stores your name in this browser. It does not protect the data.</span></form></div>
+
+<div id="modal"><div><b style="font-size:26px">DANGER</b><p id="mtxt"></p><button id="mok">Acknowledge</button></div></div>
+
+<div class="app">
+<nav id="nav"><h1><img src="icon-192.png" alt="" width="30" height="30">Martial r16</h1></nav>
+<main>
+<header><h2 id="title">Dashboard</h2><span class="pill" id="conn"><i></i><span>ESP32 offline</span></span></header>
+
+<section id="dashboard" class="on">
+<div id="band" class="NONE"><b id="bst">Waiting for data</b><span id="brs">Connecting to the broker...</span></div>
+<div class="grid">
+<div class="card"><div class="mute">Temperature</div><div class="big num" id="dT">--</div></div>
+<div class="card"><div class="mute">Humidity</div><div class="big num" id="dH">--</div></div>
+<div class="card"><div class="mute">Smog level</div><div class="big num" id="dG">--</div></div>
+</div><p class="mute" id="dts"></p>
+</section>
+
+<section id="notifications"><div class="card"><div class="row"><button id="tsnd">Test sound</button><span class="mute">Sound and pop-ups can be switched off in Settings.</span></div>
+<table><thead><tr><th>Time</th><th>Level</th><th>Message</th></tr></thead><tbody id="nb"></tbody></table><p class="mute" id="ne">No notifications yet this session.</p></div></section>
+
+<section id="sensors"><div class="card"><table><thead><tr><th>Sensor</th><th>Reading</th><th>Warning at</th><th>Danger at</th><th>State</th></tr></thead><tbody>
+<tr><td>Temperature (DHT22)</td><td class="num" id="sT">--</td><td class="num" id="tw">--</td><td class="num" id="td">--</td><td id="sTs">--</td></tr>
+<tr><td>Humidity (DHT22)</td><td class="num" id="sH">--</td><td>-</td><td>-</td><td id="sHs">--</td></tr>
+<tr><td>Smog / air quality (MQ)</td><td class="num" id="sG">--</td><td class="num" id="gw">--</td><td class="num" id="gd">--</td><td id="sGs">--</td></tr></tbody></table></div></section>
+
+<section id="history"><div class="card"><div class="mute">Temperature (°C)</div><canvas id="cT"></canvas></div><br>
+<div class="card"><div class="mute">Smog level</div><canvas id="cG"></canvas></div><br>
+<div class="card"><table><thead><tr><th>Date and time</th><th>Temp</th><th>Humidity</th><th>Smog</th></tr></thead><tbody id="hb"></tbody></table></div></section>
+
+<section id="alertlogs"><div class="card"><div class="row"><button id="clr">Clear log</button></div>
+<table><thead><tr><th>Date and time</th><th>Level</th><th>Reason</th><th>Status</th></tr></thead><tbody id="ab"></tbody></table><p class="mute" id="ae">No warnings or dangers recorded.</p></div></section>
+
+<section id="settings"><div class="card"><div class="grid">
+<div><label for="iGW">Smog warning at</label><input id="iGW" type="number"></div>
+<div><label for="iGD">Smog danger at</label><input id="iGD" type="number"></div>
+<div><label for="iTW">Temperature warning at (°C)</label><input id="iTW" type="number"></div>
+<div><label for="iTD">Temperature danger at (°C)</label><input id="iTD" type="number"></div></div>
+<div class="row"><button class="main" id="sv">Save thresholds to ESP32</button><span class="mute" id="svm"></span></div><hr>
+<div class="row"><label><input type="checkbox" id="pS" style="width:auto"> Sound alerts</label>
+<label><input type="checkbox" id="pP" style="width:auto"> Emergency pop-up</label>
+<label><input type="checkbox" id="pW" style="width:auto"> Warning notifications</label></div>
+<div class="row"><button id="th">Switch light / dark mode</button></div></div></section>
+
+<section id="reports"><div class="card"><div class="row noprint"><button class="main" id="csv">Export CSV</button><button id="pdf">Export PDF (print)</button></div>
+<h3>Monitoring report</h3><div id="rs"></div></div></section>
+
+<section id="account"><div class="card"><p>Signed in as <b id="who"></b></p><button id="lo">Log out</button></div></section>
+</main></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+const TOPIC="gasmon-r16-4821"; // must match TOPIC_BASE in the ESP32 sketch
+const $=id=>document.getElementById(id);
+const S={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let hist=S.get("gm_h",[]),alerts=S.get("gm_a",[]),prefs=S.get("gm_p",{s:true,p:true,w:true}),notes=[],last=null,lastSeen=0,online=false,lastStatus="NONE",ac;
+const fmt=t=>new Date(t).toLocaleString();
+const tabs=[["dashboard","Dashboard"],["notifications","Notifications"],["sensors","Sensor monitoring"],["history","History"],["alertlogs","Alert logs"],["settings","Settings"],["reports","Reports"],["account","Account"]];
+tabs.forEach(([id,n])=>{const b=document.createElement("button");b.textContent=n;b.dataset.id=id;b.onclick=()=>show(id);$("nav").append(b)});
+function show(id){document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==id));
+document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.id==id));
+$("title").textContent=tabs.find(t=>t[0]==id)[1];if(id=="history")drawAll();if(id=="reports")report()}
+show("dashboard");
+// theme + prefs
+const root=document.documentElement;root.dataset.theme=S.get("gm_t","dark");
+$("th").onclick=()=>{root.dataset.theme=root.dataset.theme=="dark"?"light":"dark";S.set("gm_t",root.dataset.theme);drawAll()};
+[["pS","s"],["pP","p"],["pW","w"]].forEach(([i,k])=>{$(i).checked=prefs[k];$(i).onchange=()=>{prefs[k]=$(i).checked;S.set("gm_p",prefs)}});
+// login
+function gate(){const u=S.get("gm_u",null);$("login").style.display=u?"none":"flex";$("who").textContent=u||""}
+$("lf").onsubmit=e=>{e.preventDefault();S.set("gm_u",$("u").value.trim());ac=ac||new (window.AudioContext||window.webkitAudioContext)();gate()};
+$("lo").onclick=()=>{try{localStorage.removeItem("gm_u")}catch(e){}gate()};gate();
+// sound
+function beep(){if(!prefs.s)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1000;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.6)}catch(e){}}
+$("tsnd").onclick=()=>{const p=prefs.s;prefs.s=true;beep();prefs.s=p};
+$("mok").onclick=()=>$("modal").style.display="none";
+// MQTT
+const c=mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+c.on("connect",()=>{c.subscribe(TOPIC+"/#");$("brs").textContent="Connected to the broker. Waiting for the ESP32."});
+c.on("message",(t,m)=>{const s=m.toString();
+if(t==TOPIC+"/status"){online=s=="online";setConn()}
+else if(t==TOPIC+"/data"){try{onData(JSON.parse(s))}catch(e){}}
+else if(t==TOPIC+"/alerts"){try{onAlert(JSON.parse(s))}catch(e){}}});
+function setConn(){const live=online&&Date.now()-lastSeen<10000;$("conn").classList.toggle("on",live);$("conn").lastChild.textContent=live?"ESP32 online":"ESP32 offline"}
+setInterval(setConn,2000);
+function onData(d){last=d;lastSeen=Date.now();online=true;setConn();
+const t=d.ts>0?d.ts*1000:Date.now();
+hist.push({t,temp:d.temp,hum:d.hum,gas:d.gas});if(hist.length>600)hist.shift();S.set("gm_h",hist);
+const b=$("band");b.className=d.status;$("bst").textContent={SAFE:"Normal",WARNING:"Warning",DANGER:"Danger"}[d.status];
+$("brs").textContent=d.status=="SAFE"?"All readings are within limits.":d.reason;
+$("dT").textContent=d.temp==null?"error":d.temp.toFixed(1)+" °C";$("dH").textContent=d.hum==null?"error":d.hum.toFixed(1)+" %";$("dG").textContent=d.gas;
+$("dts").textContent="Updated "+fmt(t);
+const th=d.thresholds;if(th){$("tw").textContent=th.tempWarn;$("td").textContent=th.tempDanger;$("gw").textContent=th.gasWarn;$("gd").textContent=th.gasDanger;
+if(document.activeElement.tagName!="INPUT"){$("iGW").value=th.gasWarn;$("iGD").value=th.gasDanger;$("iTW").value=th.tempWarn;$("iTD").value=th.tempDanger}}
+$("sT").textContent=d.temp==null?"--":d.temp.toFixed(1)+" °C";$("sH").textContent=d.hum==null?"--":d.hum.toFixed(1)+" %";$("sG").textContent=d.gas;
+$("sTs").textContent=$("sHs").textContent=d.sensorOk?"Working":"DHT22 error";$("sGs").textContent=d.status=="SAFE"?"Normal":d.status;
+if(d.status=="SAFE"){let ch=false;alerts.forEach(a=>{if(a.st=="Active"){a.st="Cleared";ch=true}});if(ch){S.set("gm_a",alerts);renderAlerts()}}
+if(d.status!=lastStatus&&d.status!="SAFE")notify(d.status,d.reason,t);
+lastStatus=d.status;
+if($("history").classList.contains("on"))drawAll()}
+function onAlert(a){const t=a.ts>0?a.ts*1000:Date.now();
+alerts.unshift({t,lv:a.status,rs:a.reason,st:"Active"});alerts=alerts.slice(0,200);S.set("gm_a",alerts);renderAlerts()}
+function notify(lv,msg,t){if(lv=="WARNING"&&!prefs.w)return;
+notes.unshift({t,lv,msg});notes=notes.slice(0,50);renderNotes();beep();
+if(lv=="DANGER"&&prefs.p){$("mtxt").textContent=msg+". Check the area now.";$("modal").style.display="flex"}}
+function row(cells){const tr=document.createElement("tr");cells.forEach(x=>{const td=document.createElement("td");if(x instanceof Node)td.append(x);else td.textContent=x;tr.append(td)});return tr}
+function tag(l){const s=document.createElement("span");s.className="tag "+l;s.textContent=l;return s}
+function renderNotes(){const b=$("nb");b.replaceChildren(...notes.map(n=>row([fmt(n.t),tag(n.lv),n.msg])));$("ne").style.display=notes.length?"none":"block"}
+function renderAlerts(){const b=$("ab");b.replaceChildren(...alerts.map(a=>row([fmt(a.t),tag(a.lv),a.rs,a.st])));$("ae").style.display=alerts.length?"none":"block"}
+$("clr").onclick=()=>{alerts=[];S.set("gm_a",alerts);renderAlerts()};
+renderNotes();renderAlerts();
+// settings -> ESP32
+$("sv").onclick=()=>{const v={gasWarn:+$("iGW").value,gasDanger:+$("iGD").value,tempWarn:+$("iTW").value,tempDanger:+$("iTD").value};
+if(v.gasWarn>=v.gasDanger||v.tempWarn>=v.tempDanger){$("svm").textContent="Warning level must be lower than danger level.";return}
+c.publish(TOPIC+"/settings/set",JSON.stringify(v));$("svm").textContent="Sent. The new limits appear in the next reading."};
+// charts
+function draw(cv,key,color,unit){const dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
+const x=cv.getContext("2d");x.scale(dpr,dpr);const st=getComputedStyle(root);x.clearRect(0,0,w,h);
+const pts=hist.filter(p=>p[key]!=null).slice(-150);x.fillStyle=st.getPropertyValue("--mute");x.font="12px sans-serif";
+if(pts.length<2){x.fillText("Waiting for readings...",10,24);return}
+let lo=Math.min(...pts.map(p=>p[key])),hi=Math.max(...pts.map(p=>p[key]));if(hi==lo){hi++;lo--}
+const X=i=>30+i*(w-40)/(pts.length-1),Y=v=>h-22-(v-lo)/(hi-lo)*(h-40);
+x.strokeStyle=st.getPropertyValue("--line");[lo,(lo+hi)/2,hi].forEach(v=>{x.beginPath();x.moveTo(30,Y(v));x.lineTo(w-10,Y(v));x.stroke();x.fillText(Math.round(v*10)/10,0,Y(v)+4)});
+x.strokeStyle=color;x.lineWidth=2;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(X(i),Y(p[key])):x.moveTo(X(i),Y(p[key])));x.stroke();
+x.fillStyle=st.getPropertyValue("--mute");x.fillText(fmt(pts[0].t),30,h-4);const e=fmt(pts[pts.length-1].t);x.fillText(e,w-10-x.measureText(e).width,h-4)}
+function drawAll(){draw($("cT"),"temp","#e4463f");draw($("cG"),"gas","#c6953f");
+$("hb").replaceChildren(...hist.slice(-30).reverse().map(p=>row([fmt(p.t),p.temp==null?"error":p.temp.toFixed(1)+" °C",p.hum==null?"error":p.hum.toFixed(1)+" %",p.gas])))}
+addEventListener("resize",()=>{if($("history").classList.contains("on"))drawAll()});
+// reports
+function report(){const g=hist.filter(p=>p.temp!=null);const avg=k=>g.length?(g.reduce((a,p)=>a+p[k],0)/g.length).toFixed(1):"--";
+const mx=k=>g.length?Math.max(...g.map(p=>p[k])):"--";
+$("rs").innerHTML="";const l=[`Generated: ${fmt(Date.now())}`,`Readings stored: ${hist.length}`,`Average temperature: ${avg("temp")} °C (highest ${mx("temp")} °C)`,`Average humidity: ${avg("hum")} %`,`Average smog level: ${avg("gas")} (highest ${mx("gas")})`,`Warnings and dangers recorded: ${alerts.length}`];
+l.forEach(t=>{const p=document.createElement("p");p.textContent=t;$("rs").append(p)})}
+$("pdf").onclick=()=>{report();print()};
+$("csv").onclick=()=>{const r=["time,temperature_c,humidity_pct,smog_level"].concat(hist.map(p=>`${new Date(p.t).toISOString()},${p.temp??""},${p.hum??""},${p.gas}`));
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([r.join("\n")],{type:"text/csv"}));a.download="gas-monitor-readings.csv";a.click()};
+if("serviceWorker" in navigator&&location.protocol=="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
