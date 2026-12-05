@@ -1,4 +1,4 @@
-const CACHE = "martial-r16-v2";
+const CACHE = "martial-r16-v3";
 const SHELL = ["./", "index.html", "style.css", "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"];
 
